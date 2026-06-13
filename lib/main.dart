@@ -1,13 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:provider/provider.dart';
+
 import 'core/services/supabase_service.dart';
+import 'core/theme/app_theme.dart';
+import 'providers/providers.dart';
+import 'providers/auth_provider.dart';
+import 'router/app_router.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
-  // Inisialisasi Supabase untuk auth & realtime
+
   await SupabaseAuthService.initialize();
-  
-  runApp(const MyApp());
+
+  runApp(const ProviderScope(child: MyApp()));
 }
 
 class MyApp extends StatelessWidget {
@@ -15,13 +21,22 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Setup Core Admin',
-      theme: ThemeData(
-        primarySwatch: Colors.blue,
-        useMaterial3: true,
+    return MultiProvider(
+      providers: AppProviders.all(),
+      child: Builder(
+        builder: (context) {
+          final authProvider = Provider.of<AuthProvider>(context);
+
+          return MaterialApp(
+            title: 'Setup Core Admin',
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: ThemeMode.system,
+            initialRoute: '/splash',
+            onGenerateRoute: (settings) => AppRouter.generateRoute(settings, authProvider),
+          );
+        },
       ),
-      home: const HomePage(),
     );
   }
 }

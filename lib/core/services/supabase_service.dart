@@ -1,5 +1,10 @@
+import 'dart:convert';
+
 import 'package:logger/logger.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../data/models/transaction_model.dart';
+import '../../data/models/wallet_model.dart';
 import '../constants/app_constants.dart';
 
 /// Service untuk mengelola Supabase (Auth & Realtime)
@@ -57,21 +62,15 @@ class SupabaseAuthService {
     return _supabaseClient.auth.currentUser?.id;
   }
 
-  /// Ambil user email dari Supabase
-  String? getUserEmail() {
-    return _supabaseClient.auth.currentUser?.email;
-  }
-
   /// Listen to authentication state changes
   Stream<AuthState> get authStateChanges {
     return _supabaseClient.auth.onAuthStateChange;
   }
 
-  /// Listen to user data dari table users
-  /// Gunakan ini untuk real-time user profile updates
+  /// Listen to user data dari table profiles
   Stream<List<Map<String, dynamic>>> getUserProfileStream(String userId) {
     return _supabaseClient
-        .from('users')
+        .from('profiles')
         .stream(primaryKey: ['id'])
         .eq('id', userId)
         .order('updated_at');
@@ -87,6 +86,96 @@ class SupabaseAuthService {
         .order('created_at', ascending: false);
   }
 
+  /// Ambil profile user dari tabel profiles
+  Future<Map<String, dynamic>?> getUserProfile(String userId) async {
+    final response = await _supabaseClient
+        .from('profiles')
+        .select()
+        .eq('id', userId)
+        .single()
+        .execute();
+
+    if (response.error != null) {
+      _logger.e('Error fetching profile: ${response.error!.message}');
+      return null;
+    }
+
+    return response.data as Map<String, dynamic>?;
+  }
+
+  /// Ambil wallet user dari tabel wallets
+  Future<WalletModel?> getWallet(String userId) async {
+    final response = await _supabaseClient
+        .from('wallets')
+        .select()
+        .eq('user_id', userId)
+        .single()
+        .execute();
+
+    if (response.error != null || response.data == null) {
+      _logger.e('Error fetching wallet: ${response.error?.message}');
+      return null;
+    }
+
+    return WalletModel.fromJson(response.data as Map<String, dynamic>);
+  }
+
+  /// Ambil list transaksi terbaru dari tabel transactions
+  Future<List<TransactionModel>> getRecentTransactions(
+    String userId, {
+    int limit = 5,
+  }) async {
+    final response = await _supabaseClient
+        .from('transactions')
+        .select()
+        .eq('user_id', userId)
+        .order('created_at', ascending: false)
+        .limit(limit)
+        .execute();
+
+    if (response.error != null || response.data == null) {
+      _logger.e('Error fetching recent transactions: ${response.error?.message}');
+      return [];
+    }
+
+    final data = response.data as List<dynamic>;
+    return data
+        .map((item) => TransactionModel.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Kirim OTP WhatsApp untuk user
+  Future<PostgrestResponse> sendWhatsAppOtp(
+    String phone,
+    String purpose, {
+    String? userId,
+  }) async {
+    return await _supabaseClient.rpc(
+      'send_whatsapp_otp',
+      params: {
+        'p_phone': phone,
+        'p_purpose': purpose,
+        'p_user_id': userId,
+      },
+    ).execute();
+  }
+
+  /// Verifikasi kode OTP WhatsApp
+  Future<PostgrestResponse> verifyOtpCode(
+    String phone,
+    String otp,
+    String purpose,
+  ) async {
+    return await _supabaseClient.rpc(
+      'verify_otp_code',
+      params: {
+        'p_otp': otp,
+        'p_phone': phone,
+        'p_purpose': purpose,
+      },
+    ).execute();
+  }
+
   /// Logout dari Supabase
   Future<void> logout() async {
     try {
@@ -98,61 +187,23 @@ class SupabaseAuthService {
     }
   }
 
-  /// Get user metadata
-  Map<String, dynamic>? getUserMetadata() {
-    return _supabaseClient.auth.currentUser?.userMetadata;
-  }
-
-  /// Update user metadata
-  Future<void> updateUserMetadata(Map<String, dynamic> metadata) async {
-    try {
-      await _supabaseClient.auth.updateUser(
-        UserAttributes(data: metadata),
-      );
-      _logger.i('User metadata updated');
-    } catch (e) {
-      _logger.e('Error updating user metadata: $e');
-      rethrow;
-    }
-  }
-
-  /// Get user session access token
-  /// Gunakan untuk request ke authenticated endpoints
-  String? getAccessToken() {
-    return _supabaseClient.auth.currentSession?.accessToken;
-  }
-
-  /// Refresh session
-  Future<bool> refreshSession() async {
-    try {
-      final response = await _supabaseClient.auth.refreshSession();
-      _logger.i('Session refreshed');
-      return response.session != null;
-    } catch (e) {
-      _logger.e('Error refreshing session: $e');
-      return false;
-    }
-  }
-
   /// Create realtime subscription
-  /// Contoh: subscribe ke perubahan balance user
+  /// Contoh: subscribe ke perubahan wallet user
   RealtimeChannel createRealtimeSubscription(String channel) {
     return _supabaseClient.realtime.channel(channel);
   }
 
-  /// Subscribe ke user balance changes
-  RealtimeChannel subscribeToBalanceChanges(String userId) {
-    final channel = _supabaseClient.realtime.channel(
-      'user_balance:$userId',
-    );
-    
+  /// Subscribe ke wallet changes
+  RealtimeChannel subscribeToWalletChanges(String userId) {
+    final channel = _supabaseClient.realtime.channel('wallets:$userId');
+
     channel.onPostgresChanges(
       event: PostgresChangeEvent.all,
       schema: 'public',
-      table: 'user_balance',
+      table: 'wallets',
       filter: PostgresChangeFilter(column: 'user_id', value: userId),
       callback: (payload) {
-        _logger.i('Balance changed: ${payload.newRecord}');
+        _logger.i('Wallet changed: ${payload.newRecord}');
       },
     ).subscribe();
 

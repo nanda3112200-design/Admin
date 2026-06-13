@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'app_constants.dart';
 
@@ -55,6 +57,19 @@ class SecureStorageService {
   /// Ambil user email dari secure storage
   Future<String?> getUserEmail() async {
     return await _storage.read(key: AppConstants.userEmailKey);
+  }
+
+  /// Simpan user JSON object
+  Future<void> saveUserJson(Map<String, dynamic> userJson) async {
+    await _storage.write(
+      key: AppConstants.userJsonKey,
+      value: jsonEncode(userJson),
+    );
+  }
+
+  /// Ambil user JSON object string
+  Future<String?> getUserJson() async {
+    return await _storage.read(key: AppConstants.userJsonKey);
   }
 
   /// Hapus semua token dan user data (untuk logout)
